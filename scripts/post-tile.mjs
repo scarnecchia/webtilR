@@ -78,6 +78,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
     assert(path.startsWith('/'), 'tile resource paths must be absolute');
     const src = resource?.src;
     assert(src?.$type === 'blob' && typeof src.mimeType === 'string' && typeof src.ref?.$link === 'string', `invalid resource blob: ${path}`);
+    // Arbitrary published records may use the PDS 5 MiB cap, above our 4.5 MiB publishing limit.
     assert(Number.isSafeInteger(src.size) && src.size >= 0 && src.size <= 5 * 1024 * 1024, `resource exceeds the 5 MiB cap or has an invalid size: ${path}`);
     assert(fromString(src.ref.$link).codec === CODEC_RAW, `resource CID must use the raw codec: ${path}`);
   }

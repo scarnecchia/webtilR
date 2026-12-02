@@ -144,6 +144,68 @@ test('aggregate resource limit stops publication before upload', async t => {
   assert.equal(f.uploads, 0);
 });
 
+test('preflight rejects symlinks before loading', async t => {
+  const f = await fixture(t);
+  await fs.mkdir(join(f.options.directory, 'nested'));
+  await fs.symlink(join(f.options.directory, 'index.html'), join(f.options.directory, 'nested', 'link'));
+  let loaded = false;
+  f.options.TilePublisher = class extends TilePublisher {
+    async loadFromDirectory(...args) { loaded = true; return super.loadFromDirectory(...args); }
+  };
+  await assert.rejects(publishWithAgent(f.options), /publication stopped before record write/);
+  assert.equal(loaded, false);
+  assert.equal(f.uploads, 0);
+});
+
+test('preflight counts manifest bytes before loading', async t => {
+  const f = await fixture(t);
+  const limit = 25 * 1024 * 1024;
+  const manifest = Buffer.alloc(100, 32);
+  await writeFile(join(f.options.directory, 'manifest.json'), manifest);
+  await rm(join(f.options.directory, 'index.html'));
+  await rm(join(f.options.directory, 'extra.txt'));
+  for (let i = 0; i < 6; i++) {
+    const size = i < 5 ? 4.5 * 1024 * 1024 : limit - 5 * 4.5 * 1024 * 1024 - 50;
+    await writeFile(join(f.options.directory, `large${i}.bin`), Buffer.alloc(size));
+  }
+  let loaded = false;
+  f.options.TilePublisher = class extends TilePublisher {
+    async loadFromDirectory(...args) { loaded = true; return super.loadFromDirectory(...args); }
+  };
+  await assert.rejects(publishWithAgent(f.options), /publication stopped before record write/);
+  assert.equal(loaded, false);
+  assert.equal(f.uploads, 0);
+});
+
+test('stale lock recovery tolerates a competing rename', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tile-identifiers-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const lock = join(directory, 'identifiers.lock');
+  await fs.mkdir(lock);
+  let raced = false;
+  const io = { ...fs, async stat(path) { return path === lock ? { mtimeMs: 0 } : fs.stat(path); },
+    async rename(from, to) {
+      if (from === lock && !raced) {
+        raced = true;
+        await fs.rm(lock, { recursive: true });
+        throw Object.assign(new Error('lock moved'), { code: 'ENOENT' });
+      }
+      return fs.rename(from, to);
+    } };
+  await saveIdentifier('/tile', uri, { directory, io });
+  assert.equal(raced, true);
+  assert.deepEqual(JSON.parse(await fs.readFile(join(directory, 'identifiers.json'), 'utf8')), { '/tile': uri });
+});
+
+test('a lock contender never removes the lock it did not acquire', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tile-identifiers-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const lock = join(directory, 'identifiers.lock');
+  await fs.mkdir(lock);
+  await assert.rejects(saveIdentifier('/tile', uri, { directory, timeoutMs: 0 }), /failed to save identifier/);
+  assert.equal((await fs.stat(lock)).isDirectory(), true);
+});
+
 test('concurrent identifier saves retain both updates', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'tile-identifiers-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

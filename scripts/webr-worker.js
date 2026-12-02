@@ -65,7 +65,7 @@ self.onmessage = (event) => pendingMessages.push(event);
       const response = await nativeFetch(url);
       if (!response.ok) throw new Error(`part ${part} returned ${response.status}`);
       const chunk = await readBounded(response, Math.min(resourceLimit, storedSize - offset));
-      if (!chunk.length || chunk.length > 4.5 * 1024 * 1024 || offset + chunk.length > bytes.length) throw new Error(`invalid part size: ${part}`);
+      if (!chunk.length || chunk.length > resourceLimit || offset + chunk.length > bytes.length) throw new Error(`invalid part size: ${part}`);
       bytes.set(chunk, offset);
       offset += chunk.length;
     }

@@ -46,14 +46,37 @@ export async function saveIdentifier(path, uri, { directory = join(homedir(), '.
     catch (error) { if (error.code !== 'ENOENT') throw error; map = {}; }
     if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('invalid identifier store');
     map[path] = uri;
-    await io.writeFile(temp, `${JSON.stringify(map, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    const handle = await io.open(temp, 'wx', 0o600);
+    try {
+      await handle.writeFile(`${JSON.stringify(map, null, 2)}\n`, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await io.rename(temp, target);
   } catch {
+    // Filesystem dependency errors can contain credential-adjacent details.
     throw new Error('failed to save identifier; check the identifier store and lock');
   } finally {
     await io.rm(temp, { force: true }).catch(() => {});
     if (held) await io.rm(lock, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+async function preflightDirectory(directory) {
+  let total = 0;
+  async function visit(path) {
+    const stat = await fs.lstat(path);
+    if (stat.isDirectory()) {
+      for (const name of await fs.readdir(path)) await visit(join(path, name));
+    } else {
+      if (!stat.isFile()) throw new Error('invalid tile file');
+      if (stat.size > 4.5 * 1024 * 1024) throw new Error('tile file exceeds 4.5 MiB');
+      total += stat.size;
+      if (total > TOTAL_LIMIT) throw new Error('tile exceeds 25 MiB');
+    }
+  }
+  await visit(directory);
 }
 
 async function validateSnapshot(directory, files) {
@@ -169,6 +192,7 @@ export async function publishWithAgent({ agent, did, tid, directory, saveIdentif
     const publisher = new TilePublisher({ agent: guardedAgent, tid });
     publisher.addEventListener('done-upload', () => uploads.verified());
     publisher.addEventListener('fail-upload', () => uploads.fail());
+    await preflightDirectory(directory);
     await publisher.loadFromDirectory(directory);
     publisher.validate();
     await validateSnapshot(directory, publisher.files);
