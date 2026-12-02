@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>webtilR · Penguins in R</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/tile.js"></script>
+</head>
+<body>
+  <main id="tile" data-state="booting" aria-busy="true">
+    <header>
+      <div class="title-row"><h1>webtilR</h1><span class="subtitle">Palmer penguins · R in a tile</span></div>
+      <div class="status-row">
+        <p id="status" role="status" aria-live="polite">Booting R… ~25.6 MB (24.4 MiB) first load</p>
+        <button id="sankey" type="button" class="secondary" disabled>Demo #2</button>
+      </div>
+    </header>
+
+    <section id="fallback" aria-labelledby="fallback-title" hidden>
+      <h2 id="fallback-title">Precomputed analysis · not live</h2>
+      <p>R could not start. This is a static, pre-computed summary of the bundled Palmer penguins data, not a live result.</p>
+      <dl><div><dt>Penguins</dt><dd>344</dd></div><div><dt>Species</dt><dd>3</dd></div><div><dt>Complete records</dt><dd>333</dd></div></dl>
+      <p>Across the complete records, longer flippers are associated with longer bills. This pooled comparison includes differences between species; it does not establish causation.</p>
+      <p>Reload the tile to try starting R again.</p>
+    </section>
+
+    <section id="results" aria-label="Analysis results">
+      <figure>
+        <canvas id="plot" width="640" height="400" role="img" aria-label="R plot">R plots appear here once the runtime is ready.</canvas>
+        <figcaption id="plot-caption">The fitted relationship appears here when R is ready.</figcaption>
+      </figure>
+      <div class="output-panel"><h2 id="output-title">R output</h2><pre id="output" role="log" aria-live="polite" aria-labelledby="output-title" tabindex="0">Waiting for R…</pre></div>
+    </section>
+
+    <form id="editor-form" aria-label="R code editor">
+      <div class="editor-toolbar"><label for="code">R code</label><button id="run" type="submit" disabled>Run</button></div>
+      <textarea id="code" name="code" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="editor-help" disabled>print(head(penguins, 3))
+hist(penguins$bill_length_mm)</textarea>
+      <p id="editor-help">Uses the bundled <code>penguins</code> data. R cannot be interrupted in this sandbox: an infinite loop hangs the tile until reload.</p>
+    </form>
+    <noscript><p class="error">JavaScript is required to run R. The bundled dataset contains 344 penguins across three species.</p></noscript>
+  </main>
+</body>
+</html>
