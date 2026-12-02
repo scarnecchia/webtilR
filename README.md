@@ -2,7 +2,7 @@
 
 webtilR is a proof of concept for developers who want to run R inside a self-contained Web Tile. A Web Tile bundles a small web app for a restricted browser environment. This project uses webR, bundled Palmer penguins data, two demos, and an R editor.
 
-**Current status:** The [published tile](https://appmosphe.re/@scarnecchia.net/3n3nl2mslmc2t) has an auto-run regression demo, a **Demo #2** button on the right side of the header's boot-status row (where `R 4.5.1 ready` appears), and an R editor. The Sankey demo passed in Blastile and on appmosphe.re. Publication used a CID-guarded update at the existing tile URI after a fresh Blastile preview gate. Local checks passed: 18 Chromium tests, 51 publisher/post unit tests, and a reproducibility check with 52 byte-identical resources. The build totals 25,550,580 bytes (24.37 MiB). The operator authored the [Bluesky post](https://bsky.app/profile/scarnecchia.net/post/3n3nmi2zht22h); its pinned CID is discussed [below](#gate-outcomes-and-live-links).
+**Current status:** The [published tile](https://appmosphe.re/@scarnecchia.net/3n3nl2mslmc2t) has an auto-run regression demo, a **Demo #2** button on the right side of the header's boot-status row (where `R 4.5.1 ready` appears), and an R editor. The Sankey demo passed in Blastile and on appmosphe.re. Publication used a CID-guarded update at the existing tile URI after a fresh Blastile preview gate. Local checks passed: 23 Chromium tests, 58 publisher/post unit tests, and a reproducibility check with 52 byte-identical resources. The build totals 25,554,848 bytes (24.37 MiB). The operator authored the [Bluesky post](https://bsky.app/profile/scarnecchia.net/post/3n3nmi2zht22h); its pinned CID is discussed [below](#gate-outcomes-and-live-links).
 
 ## Install and run
 
@@ -89,7 +89,7 @@ The inventory check compares output files, checksums, resource parts, and manife
 
 Playwright starts its own local server and runs Chromium tests. Stop an interactive server on the same port first. Use `TILE_TEST_PORT` to select another test port.
 
-All 18 local Chromium tests and 51 publisher/post unit tests passed. The reproducibility check passed with 52 byte-identical resources. Repeat these checks after resource changes.
+All 23 local Chromium tests and 58 publisher/post unit tests passed. The reproducibility check passed with 52 byte-identical resources. Repeat these checks after resource changes.
 
 Run the publisher/post unit tests separately:
 
@@ -140,10 +140,10 @@ The Sankey update kept the existing tile URI. A fresh Blastile preview gate pass
 | --- | --- |
 | Build and inventory checks | Passed as part of `check-tile.mjs --repro` |
 | Reproducibility check | Passed, 52 byte-identical resources |
-| Local Chromium tests | Passed, 18 tests |
-| Publisher/post unit tests | Passed, 51 tests |
+| Local Chromium tests | Passed, 23 tests |
+| Publisher/post unit tests | Passed, 58 tests |
 | Blastile real-runtime gate | Fresh preview gate passed; Sankey demo verified running |
-| Served resources | 52 resources, 25,550,580 bytes (24.37 MiB) total, each at or below 4.5 MiB |
+| Served resources | 52 resources, 25,554,848 bytes (24.37 MiB) total, each at or below 4.5 MiB |
 | appmosphe.re visual check | Sankey demo verified running; startup, regression, and editor checks passed previously |
 | Post-record verification | Previously passed: read-back confirmed the external embed and `external.tile` extension; pinned CID predates Sankey |
 | mu.social inline-rendering gate | Passed before the Sankey update: R 4.5.1 booted, the regression rendered, and an editor command executed inline |
@@ -176,7 +176,7 @@ The two demos use bundled R packages, not ggplot2. The auto-run regression demo 
 
 The **Sankey demo** draws species → island flows from the bundled penguins data with base R and `grid`. Dedicated Sankey packages are not vendored, and network package installs are prohibited. Its R source is the `SANKEY` constant in [`tile-src/tile.js`](tile-src/tile.js).
 
-Both follow-up changes are complete and published: selecting **Demo #2** in the header's boot-status row loads its exact R source into the editor for users to inspect and edit; a playful extra flow, **came in fluffer**, has value 1 and a node dangling below the island column. The latter adds a fourth column with `cbind` and an extra vertical drop for that node in `SANKEY`. All 18 browser tests and 51 unit tests passed, with [`test/sankey-demo.test.mjs`](test/sankey-demo.test.mjs) asserting that the editor is populated. Both changes were verified in Blastile and on appmosphe.re and are covered by the published-build gate results above.
+Both follow-up changes are complete and published: selecting **Demo #2** in the header's boot-status row loads its exact R source into the editor for users to inspect and edit; a playful extra flow, **came in fluffer**, has value 1 and a node dangling below the island column. The latter adds a fourth column with `cbind` and an extra vertical drop for that node in `SANKEY`. All 23 browser tests and 58 unit tests passed, with [`test/sankey-demo.test.mjs`](test/sankey-demo.test.mjs) asserting that the editor is populated. Both changes were verified in Blastile and on appmosphe.re and are covered by the published-build gate results above.
 
 ## Project files
 

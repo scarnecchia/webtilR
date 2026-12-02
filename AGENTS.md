@@ -36,8 +36,8 @@ Abort the build on a checksum mismatch. Do not use a CDN fallback.
 Use the actual pinned archive layout (`R.js`, `R.wasm`, and lazy VFS assets), not filenames assumed by the original plan.
 Verify upstream checksums before runtime transformations or omissions.
 Bundle every supported runtime dependency. The tile must not fetch remote resources.
-Keep each resource part at or below 4.5 MiB for the target PDS blob limit.
-Keep all tile resources within the 25 MiB appmosphe.re loader limit; both build and checker enforce it.
+Keep each resource part at or below 4.5 MiB for the target PDS blob limit; before any upload, `scripts/publish-tile.mjs` also enforces this per-file limit with a recursive `lstat` preflight that rejects symlinks and non-regular entries.
+Keep all tile resources within the 25 MiB appmosphe.re loader limit; build, checker, and publisher enforce it, with the publisher preflight counting all files including `manifest.json`. Publisher identifier saves use fsync-before-rename under the atomic lock.
 Keep the gzip-compressed split `R.wasm` and the help/docs/demos/translations omissions documented in `docs/runtime-size.md`; first load is roughly 25.6 MB.
 Use the PostMessage channel because the real runtime has no SharedArrayBuffer.
 Keep the file-backed worker wrapper and its synchronous init-message buffer.
