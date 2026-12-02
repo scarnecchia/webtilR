@@ -100,6 +100,7 @@ export async function checkTile(directory = join(ROOT, 'dist-tile')) {
   const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'));
   assert.deepEqual(manifest.sizing, { width: 560, height: 420, fit: 'height' });
   assert.deepEqual(manifest.categories, ['tools', 'science']);
+  assert.deepEqual(Object.keys(manifest.resources).sort(), expectedFiles.filter(path => path !== 'manifest.json').map(path => path === 'index.html' ? '/' : `/${path}`).sort(), 'manifest resource inventory');
   let total = 0;
   for (const path of expectedFiles) {
     const size = (await readFile(join(directory, path))).length;

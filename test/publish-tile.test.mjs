@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
+import * as fs from 'node:fs/promises';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { create, CODEC_RAW, toString } from '@atcute/cid';
 import { TilePublisher } from '@dasl/atile/dist/tile-at.js';
 import { BlobRef } from '@atproto/api';
 import { CID } from 'multiformats/cid';
-import { serialUploads, publishWithAgent } from '../scripts/publish-tile.mjs';
+import { serialUploads, publishWithAgent, saveIdentifier } from '../scripts/publish-tile.mjs';
 
 // No authenticated agent, session, or network transport is constructed in these tests.
 const did = 'did:plc:abcdefghijklmnopqrstuvwx';
@@ -69,7 +70,7 @@ for (const mode of ['reject', 'verification', 'stream', 'timeout']) {
 async function fixture(t, mode = 'success', update = false) {
   const directory = await mkdtemp(join(tmpdir(), 'tile-publisher-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFile(join(directory, 'manifest.json'), JSON.stringify({ name: 'offline fixture', resources: {} }));
+  await writeFile(join(directory, 'manifest.json'), JSON.stringify({ name: 'offline fixture', resources: { '/': {}, '/extra.txt': {} } }));
   await writeFile(join(directory, 'index.html'), '<p>offline fixture</p>');
   await writeFile(join(directory, 'extra.txt'), 'second resource');
   const events = [];
@@ -123,6 +124,41 @@ async function fixture(t, mode = 'success', update = false) {
       events.push('saved');
     } } };
 }
+
+test('extra file stops publication before upload', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.options.directory, 'unlisted.txt'), 'extra');
+  await assert.rejects(publishWithAgent(f.options), /publication stopped before record write/);
+  assert.equal(f.uploads, 0);
+});
+
+test('aggregate resource limit stops publication before upload', async t => {
+  const f = await fixture(t);
+  const resources = { '/': {}, '/extra.txt': {} };
+  for (let i = 0; i < 6; i++) {
+    resources[`/large${i}.bin`] = {};
+    await writeFile(join(f.options.directory, `large${i}.bin`), Buffer.alloc(4.5 * 1024 * 1024));
+  }
+  await writeFile(join(f.options.directory, 'manifest.json'), JSON.stringify({ name: 'fixture', resources }));
+  await assert.rejects(publishWithAgent(f.options), /publication stopped before record write/);
+  assert.equal(f.uploads, 0);
+});
+
+test('concurrent identifier saves retain both updates', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tile-identifiers-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let release;
+  let entered;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const inside = new Promise(resolve => { entered = resolve; });
+  const io = { ...fs, async readFile(...args) { entered(); await blocked; return fs.readFile(...args); } };
+  const first = saveIdentifier('/first', 'at://first', { directory, io });
+  await inside;
+  const second = saveIdentifier('/second', 'at://second', { directory });
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(JSON.parse(await fs.readFile(join(directory, 'identifiers.json'), 'utf8')), { '/first': 'at://first', '/second': 'at://second' });
+});
 
 test('real TilePublisher verifies blobs and read-back before awaited persistence', async t => {
   const f = await fixture(t);

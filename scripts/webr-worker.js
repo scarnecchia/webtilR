@@ -8,9 +8,44 @@ self.onmessage = (event) => pendingMessages.push(event);
   const nativeFetch = self.fetch.bind(self);
   const NativeXHR = self.XMLHttpRequest;
   const cache = new Map();
+  const resourceLimit = 4.5 * 1024 * 1024;
+  const cacheLimit = 64 * 1024 * 1024;
+  const entryLimit = 1024;
+  let cacheBytes = 0;
+  let cacheEntries = 0;
+  function reserve(size) {
+    if (++cacheEntries > entryLimit || (cacheBytes += size) > cacheLimit) throw new Error('preload cache limit exceeded');
+  }
+  async function readBounded(response, limit) {
+    const length = response.headers.get('content-length');
+    if (length !== null && /^\d+$/.test(length) && Number(length) > limit) throw new Error('response exceeds byte limit');
+    if (!response.body) return new Uint8Array();
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) throw new Error('response exceeds byte limit');
+        chunks.push(value);
+      }
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    } finally { reader.releaseLock(); }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
+  }
+  async function readIndex(response) {
+    return JSON.parse(new TextDecoder().decode(await readBounded(response, resourceLimit)));
+  }
   const indexResponse = await nativeFetch('/webr/parts.json');
   if (!indexResponse.ok) throw new Error(`parts index returned ${indexResponse.status}`);
-  const index = await indexResponse.json();
+  const index = await readIndex(indexResponse);
   for (const [path, entry] of Object.entries(index)) {
     const compressed = entry.encoding === 'gzip';
     const storedSize = compressed ? entry.encodedSize : entry.size;
@@ -20,6 +55,7 @@ self.onmessage = (event) => pendingMessages.push(event);
       || entry.parts.length !== Math.ceil(storedSize / (4.5 * 1024 * 1024)) || new Set(entry.parts).size !== entry.parts.length) {
       throw new Error(`invalid split resource: ${path}`);
     }
+    reserve(entry.size);
     let bytes = new Uint8Array(storedSize);
     let offset = 0;
     for (const part of entry.parts) {
@@ -28,7 +64,7 @@ self.onmessage = (event) => pendingMessages.push(event);
       if (url.origin !== self.location.origin || !url.pathname.startsWith('/webr/parts/')) throw new Error('invalid part URL');
       const response = await nativeFetch(url);
       if (!response.ok) throw new Error(`part ${part} returned ${response.status}`);
-      const chunk = new Uint8Array(await response.arrayBuffer());
+      const chunk = await readBounded(response, Math.min(resourceLimit, storedSize - offset));
       if (!chunk.length || chunk.length > 4.5 * 1024 * 1024 || offset + chunk.length > bytes.length) throw new Error(`invalid part size: ${part}`);
       bytes.set(chunk, offset);
       offset += chunk.length;
@@ -60,7 +96,7 @@ self.onmessage = (event) => pendingMessages.push(event);
   }
   const preloadResponse = await nativeFetch('/webr/preload.json');
   if (!preloadResponse.ok) throw new Error(`preload index returned ${preloadResponse.status}`);
-  const preload = await preloadResponse.json();
+  const preload = await readIndex(preloadResponse);
   // Preload compressed images too: their later synchronous mount must be memory-only.
   // Limit concurrency so the tile host is not flooded with requests during boot.
   const entries = Object.entries(preload);
@@ -68,12 +104,15 @@ self.onmessage = (event) => pendingMessages.push(event);
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (nextEntry < entries.length) {
       const [path, entry] = entries[nextEntry++];
-      if ((!path.startsWith('/webr/vfs/') && !['/webr/libRblas.so', '/webr/libRlapack.so'].includes(path)) || path.split('/').includes('..') || !Number.isSafeInteger(entry.size) || entry.size <= 0 || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error(`invalid preload resource: ${path}`);
+      const url = new URL(path, self.location.href);
+      if (path.includes('\\') || url.origin !== self.location.origin || url.pathname !== path || url.search || url.hash || (!path.startsWith('/webr/vfs/') && !['/webr/libRblas.so', '/webr/libRlapack.so'].includes(path)) || path.split('/').includes('..') || !Number.isSafeInteger(entry.size) || entry.size <= 0 || entry.size > 25 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error(`invalid preload resource: ${path}`);
       let bytes = cache.get(path);
       if (!bytes) {
-        const response = await nativeFetch(path);
+        if (entry.size > resourceLimit) throw new Error(`invalid preload resource: ${path}`);
+        reserve(entry.size);
+        const response = await nativeFetch(url);
         if (!response.ok) throw new Error(`preload ${path} returned ${response.status}`);
-        bytes = new Uint8Array(await response.arrayBuffer());
+        bytes = await readBounded(response, entry.size);
       }
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('');
       if (bytes.length !== entry.size || hash !== entry.sha256) throw new Error(`preload checksum mismatch: ${path}`);

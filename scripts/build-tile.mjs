@@ -1,4 +1,5 @@
-// pattern: Imperative Shell
+// pattern: Mixed (unavoidable)
+// CLI orchestration includes validation exercised through injected dependencies.
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -95,7 +96,9 @@ export async function buildTile(output = join(ROOT, 'dist-tile')) {
     await cp(join(ROOT, 'scripts/webr-worker.js'), join(target, 'webr/webr-worker.js'));
     await writeFile(join(target, 'webr/parts.json'), `${JSON.stringify(parts, null, 2)}\n`);
     await writeFile(join(target, 'webr/preload.json'), `${JSON.stringify(preload, null, 2)}\n`);
-    await writeFile(join(target, 'manifest.json'), `${JSON.stringify({ name: 'R in a tile', description: 'Explore Palmer penguins with R, running entirely inside this tile.', sizing: { width: 560, height: 420, fit: 'height' }, categories: ['tools', 'science'] }, null, 2)}\n`);
+    const resourceFiles = await filesBelow(target);
+    const manifestResources = Object.fromEntries(resourceFiles.map(path => [path === 'index.html' ? '/' : `/${path}`, {}]));
+    await writeFile(join(target, 'manifest.json'), `${JSON.stringify({ name: 'R in a tile', description: 'Explore Palmer penguins with R, running entirely inside this tile.', sizing: { width: 560, height: 420, fit: 'height' }, categories: ['tools', 'science'], resources: manifestResources }, null, 2)}\n`);
     let total = 0;
     const resources = await filesBelow(target);
     for (const path of resources) {

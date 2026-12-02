@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// pattern: Imperative Shell
+// pattern: Mixed (unavoidable)
+// CLI orchestration includes validation exercised through injected dependencies.
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';

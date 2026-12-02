@@ -11,7 +11,7 @@ const raw = Buffer.from('verified wasm test payload');
 const gzip = gzipSync(raw);
 const part = '/webr/parts/test/000.part';
 
-async function boot(entryUpdates = {}, payload = gzip) {
+async function boot(entryUpdates = {}, payload = gzip, overrides = {}) {
   const entry = { size: raw.length, sha256: sha256(raw), encoding: 'gzip', encodedSize: payload.length, encodedSha256: sha256(payload), parts: [part], ...entryUpdates };
   let imports = 0;
   let requests = 0;
@@ -23,13 +23,14 @@ async function boot(entryUpdates = {}, payload = gzip) {
     fetch: async (input) => {
       const path = new URL(input, self.location).pathname;
       requests++;
+      if (overrides[path]) return overrides[path]();
       if (path === '/webr/parts.json') return Response.json({ '/webr/R.wasm': entry });
       if (path === '/webr/preload.json') return Response.json({});
       if (path === part) return new Response(payload);
       throw new Error(`unexpected request: ${path}`);
     },
   };
-  const context = createContext({ self, URL, Request, Response, Blob, DecompressionStream, Uint8Array, Map, Set, crypto: webcrypto, WebAssembly: { instantiateStreaming: WebAssembly.instantiateStreaming }, console: { error: (_message, error) => finish(error.message) }, setTimeout: () => {}, queueMicrotask,
+  const context = createContext({ self, URL, Request, Response, Blob, DecompressionStream, Uint8Array, TextDecoder, Map, Set, crypto: webcrypto, WebAssembly: { instantiateStreaming: WebAssembly.instantiateStreaming }, console: { error: (_message, error) => finish(error.message) }, setTimeout: () => {}, queueMicrotask,
     importScripts: () => { imports++; self.onmessage = () => finish('ready'); },
   });
   runInContext(worker, context);
@@ -58,6 +59,43 @@ for (const [name, updates, payload, expected] of [
     if (/invalid split resource/.test(result.message)) expect(result.requests).toBe(1);
   });
 }
+
+test('worker rejects oversized content length without reading the body', async () => {
+  let read = false;
+  const result = await boot({}, gzip, { [part]: () => ({ ok: true, headers: new Headers({ 'content-length': String(gzip.length + 1) }), get body() { read = true; throw new Error('body read'); } }) });
+  expect(result.message).toMatch(/response exceeds byte limit/);
+  expect(read).toBe(false);
+  expect(result.imports).toBe(0);
+});
+
+test('worker cancels an oversized stream while reading', async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(gzip.length)); }, cancel() { cancelled = true; } });
+  const result = await boot({}, gzip, { [part]: () => new Response(stream) });
+  expect(result.message).toMatch(/response exceeds byte limit/);
+  expect(cancelled).toBe(true);
+  expect(result.imports).toBe(0);
+});
+
+test('worker rejects an oversized index before parsing', async () => {
+  const result = await boot({}, gzip, { '/webr/parts.json': () => new Response('invalid', { headers: { 'content-length': '4718593' } }) });
+  expect(result.message).toMatch(/response exceeds byte limit/);
+  expect(result.imports).toBe(0);
+});
+
+test('worker enforces the preload cache entry budget', async () => {
+  const entries = Object.fromEntries(Array.from({ length: 1024 }, (_, i) => [`/webr/vfs/${i}`, { size: 1, sha256: sha256(Buffer.from([0])) }]));
+  const result = await boot({}, gzip, { '/webr/preload.json': () => Response.json(entries), ...Object.fromEntries(Object.keys(entries).map(path => [path, () => new Response(new Uint8Array([0]))])) });
+  expect(result.message).toMatch(/preload cache limit exceeded/);
+  expect(result.imports).toBe(0);
+});
+
+test('worker rejects backslash traversal before fetching it', async () => {
+  const result = await boot({}, gzip, { '/webr/preload.json': () => Response.json({ '/webr/vfs/..\\\\escape': { size: 1, sha256: '0'.repeat(64) } }) });
+  expect(result.message).toMatch(/invalid preload resource/);
+  expect(result.requests).toBe(3);
+  expect(result.imports).toBe(0);
+});
 
 test('inventory checker rejects a corrupted compressed part', async () => {
   const directory = await mkdtemp(new URL('../.cache/corruption-', import.meta.url));
